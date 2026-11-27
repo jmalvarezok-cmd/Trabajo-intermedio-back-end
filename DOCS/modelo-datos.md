@@ -4,9 +4,9 @@
 
 Plataforma web para gestionar y reservar turnos en un complejo de canchas de fútbol y pádel, utilizada por jugadores que buscan disponibilidad y reservan horarios, y administradores que gestionan las canchas, tarifas y reservas.
 
-* **Usuarios (`usuarios`):** personas registradas en la plataforma, diferenciadas mediante el campo `rol` (`"cliente"` o `"admin"`).
-* **Entidad Principal (`turnos`):** cada reserva realizada sobre una cancha en una fecha y franja horaria determinada.
-* **Entidad Referenciada (`canchas`):** las instalaciones disponibles en el complejo, a las cuales cada turno hace referencia mediante su `_id`.
+- **Usuarios (`usuarios`):** personas registradas en la plataforma, diferenciadas mediante el campo `rol` (`"cliente"` o `"admin"`).
+- **Entidad Principal (`turnos`):** cada reserva realizada sobre una cancha en una fecha y franja horaria determinada.
+- **Entidad Referenciada (`canchas`):** las instalaciones disponibles en el complejo, a las cuales cada turno hace referencia mediante su `_id`.
 
 ---
 
@@ -52,37 +52,60 @@ erDiagram
     USUARIOS ||--o{ TURNOS : "1:N (reserva)"
     CANCHAS ||--o{ TURNOS : "1:N (asigna)"
 
-    ---
 
-## 3. Justificación de embeber vs. referenciar
+    Colección,Campo,Tipo nativo,Descripción / Regla
+usuarios,_id,ObjectId,Identificador único del documento
+usuarios,nombre,String,Nombre completo del usuario
+usuarios,email,String,Correo electrónico para login y notificaciones
+usuarios,passwordHash,String,Contraseña encriptada
+usuarios,telefono,String,Contacto telefónico o WhatsApp
+usuarios,rol,String,"""cliente"" | ""admin"""
+usuarios,activo,Boolean,Indica si la cuenta está habilitada
+usuarios,creadoEn,Date,Fecha de registro
+canchas,_id,ObjectId,Identificador único de la cancha
+canchas,nombre,String,"Denominación visible (ej. ""Cancha 1 - Fútbol 5"")"
+canchas,deporte,String,"Ej. ""futbol_5"", ""futbol_7"", ""padel"""
+canchas,superficie,String,"Ej. ""cesped_sintetico"", ""blindex"""
+canchas,capacidadJugadores,Number,Cupo máximo de jugadores
+canchas,precioHora,Number,Valor vigente por hora de turno
+canchas,disponible,Boolean,"true si acepta reservas, false si está en mantenimiento"
+canchas,servicios,Array,Lista de características o extras
+canchas,creadoEn,Date,Fecha de alta de la cancha
+turnos,_id,ObjectId,Identificador único de la reserva
+turnos,usuarioId,ObjectId,Referencia a usuarios._id (1:N)
+turnos,canchaId,ObjectId,Referencia a canchas._id (1:N)
+turnos,fecha,Date,Día del turno
+turnos,horaInicio,String,"Hora de inicio (ej. ""20:00"")"
+turnos,horaFin,String,"Hora de finalización (ej. ""21:00"")"
+turnos,estado,String,"""reservado"" | ""cancelado"" | ""completado"""
+turnos,pago,Object,"Subdocumento embebido (monto, metodo, pagado)"
+turnos,creadoEn,Date,Fecha en que se generó la reserva
 
-### Por qué `canchas` se referencia (`canchaId`) en vez de embeberse en `turnos`
-* **Evitar duplicación de datos:** una cancha recibe muchos turnos a lo largo del tiempo. Embeber su `nombre`, `superficie`, `deporte` o `servicios` en cada reserva repetiría la misma información en cientos o miles de documentos.
-* **Independencia de actualización:** si el administrador actualiza el `precioHora` de una cancha o cambia `disponible` a `false` por mantenimiento, no hace falta modificar turnos pasados ni futuros ya registrados.
-* **Ciclo de vida y consultas propias:** las canchas se administran por separado (crear, listar disponibles, filtrar por deporte o capacidad) sin depender de consultar toda la colección de turnos.
+3. Justificación de embeber vs. referenciar
+Por qué canchas se referencia (canchaId) en vez de embeberse en turnos
+Evitar duplicación de datos: una cancha recibe muchos turnos a lo largo del tiempo. Embeber su nombre, superficie, deporte o servicios en cada reserva repetiría la misma información en cientos o miles de documentos.
 
-### Por qué `usuarios` también se referencia (`usuarioId`)
-* Un mismo usuario puede realizar múltiples reservas (`1:N`) y actualizar su `telefono`, `nombre` o `rol` sin reescribir su historial de turnos.
+Independencia de actualización: si el administrador actualiza el precioHora de una cancha o cambia disponible a false por mantenimiento, no hace falta modificar turnos pasados ni futuros ya registrados.
 
-### Caso embebido: `pago` dentro de `turnos`
-* El subdocumento `pago` (`monto`, `metodo`, `pagado`) se embebe dentro de `turnos` porque corresponde exclusivamente a esa reserva puntual, no se reutiliza en otras colecciones por sí solo y se lee siempre junto con el turno. Además, conservar el `monto` dentro del turno evita que cambie el valor cobrado en una reserva histórica si más adelante se modifica la tarifa de la cancha.
+Ciclo de vida y consultas propias: las canchas se administran por separado (crear, listar disponibles, filtrar por deporte o capacidad) sin depender de consultar toda la colección de turnos.
 
----
+Por qué usuarios también se referencia (usuarioId)
+Un mismo usuario puede realizar múltiples reservas (1:N) y actualizar su telefono, nombre o rol sin reescribir su historial de turnos.
 
-## 4. Índices propuestos
+Caso embebido: pago dentro de turnos
+El subdocumento pago (monto, metodo, pagado) se embebe dentro de turnos porque corresponde exclusivamente a esa reserva puntual, no se reutiliza en otras colecciones por sí solo y se lee siempre junto con el turno. Además, conservar el monto dentro del turno evita que cambie el valor cobrado en una reserva histórica si más adelante se modifica la tarifa de la cancha.
 
-* **`usuarios.email` (único):** impide registrar dos usuarios con el mismo correo electrónico y acelera la búsqueda por email en el inicio de sesión.
-* **`turnos.canchaId` + `turnos.fecha` (compuesto):** acelera las consultas de disponibilidad y grilla horaria de una cancha para una fecha específica.
-* **`turnos.usuarioId` + `turnos.creadoEn` (compuesto):** permite consultar rápido el historial de reservas de un usuario ordenado por fecha de creación.
-* **`canchas.deporte` + `canchas.disponible` (compuesto):** agiliza el filtrado de canchas operativas según el deporte elegido (`futbol_5`, `padel`, etc.).
+4. Índices propuestos
+usuarios.email (único): impide registrar dos usuarios con el mismo correo electrónico y acelera la búsqueda por email en el inicio de sesión.
 
----
+turnos.canchaId + turnos.fecha (compuesto): acelera las consultas de disponibilidad y grilla horaria de una cancha para una fecha específica.
 
-## 5. Documentos de ejemplo
+turnos.usuarioId + turnos.creadoEn (compuesto): permite consultar rápido el historial de reservas de un usuario ordenado por fecha de creación.
 
-### Colección `usuarios`
+canchas.deporte + canchas.disponible (compuesto): agiliza el filtrado de canchas operativas según el deporte elegido (futbol_5, padel, etc.).
 
-```json
+5. Documentos de ejemplo
+Colección usuarios
 [
   {
     "_id": "6741a1000000000000000001",
@@ -115,6 +138,7 @@ erDiagram
     "creadoEn": "2026-10-01T09:00:00.000Z"
   }
 ]
+Colección canchas
 [
   {
     "_id": "6741b2000000000000000011",
@@ -151,6 +175,7 @@ erDiagram
   }
 ]
 
+Colección turnos
 [
   {
     "_id": "6741c3000000000000000101",
@@ -198,4 +223,3 @@ erDiagram
     "creadoEn": "2026-11-18T16:40:00.000Z"
   }
 ]
-
